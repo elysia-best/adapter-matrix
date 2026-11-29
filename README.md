@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://nonebot.dev/"><img src="assets/logo.svg" width="200" height="200" alt="nonebot-adapter-discord"></a>
+  <a href="https://nonebot.dev/"><img src="https://github.com/elysia-best/adapter-matrix/raw/refs/heads/master/assets/logo.svg" width="200" height="200" alt="nonebot-adapter-matrix"></a>
 </p>
 
 <div align="center">
