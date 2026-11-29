@@ -331,3 +331,17 @@ MATRIX_BOTS='[
 - 支持端到端加密房间 (E2EE)，可收发加密消息，支持通过 MATRIX_RECOVERY_CODE 从服务端密钥备份恢复会话。
 - 不包含 Matrix Application Service API。
 - 不持久化 `/sync` 的 `next_batch`；进程内重连会复用内存状态，跨进程重启默认丢弃早于本次启动时间的旧事件。
+### Markdown 消息
+
+`MessageSegment.markdown()` 会把安全 CommonMark 转换为 Matrix HTML 富文本，并自动生成纯文本回退：
+
+```python
+from nonebot.adapters.matrix import MessageSegment
+
+await bot.send(
+    event,
+    MessageSegment.markdown("# 标题\n\n这是 **加粗** 文本。"),
+)
+```
+
+Markdown 输入中的原始 HTML 会被转义；普通 `MessageSegment.text()` 不会自动解析 Markdown。

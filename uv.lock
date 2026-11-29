@@ -995,11 +995,13 @@ wheels = [
 
 [[package]]
 name = "nonebot-adapter-matrix"
-version = "0.4.2"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "base58" },
     { name = "cryptography" },
+    { name = "markdown-it-py", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "markdown-it-py", version = "4.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "nonebot2" },
     { name = "python3-olm" },
     { name = "requests-oauth2client" },
@@ -1047,6 +1049,7 @@ test = [
 requires-dist = [
     { name = "base58", specifier = ">=2.1.1" },
     { name = "cryptography", specifier = ">=48.0.0" },
+    { name = "markdown-it-py", specifier = ">=2.2.0,<5" },
     { name = "nonebot2", specifier = ">=2.4.4" },
     { name = "python3-olm", specifier = ">=3.2.16,<4" },
     { name = "requests-oauth2client", specifier = ">=1.8.0" },

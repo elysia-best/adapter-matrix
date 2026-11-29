@@ -17,6 +17,7 @@ from nonebot.utils import escape_tag
 
 from .api.model import UploadResponse
 from .api.types import EventId, MxcUri, UserId
+from .markdown import render_markdown
 from .utils import escape, log, unescape
 
 MATRIX_HTML_FORMAT = "org.matrix.custom.html"
@@ -82,6 +83,11 @@ class MessageSegment(BaseMessageSegment["Message"]):
     @staticmethod
     def html(body: str, formatted_body: str) -> HtmlSegment:
         return HtmlSegment("html", {"body": body, "formatted_body": formatted_body})
+
+    @staticmethod
+    def markdown(content: str) -> HtmlSegment:
+        body, formatted_body = render_markdown(content)
+        return MessageSegment.html(body, formatted_body)
 
     @staticmethod
     def mention_user(

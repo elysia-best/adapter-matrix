@@ -520,6 +520,29 @@ def test_parse_text_notice_html_and_reply_content() -> None:
     assert html["format"] == "org.matrix.custom.html"
     assert html["formatted_body"] == "<strong>bold</strong>"
 
+    markdown = MessageSegment.markdown(
+        "# 标题\n\n这是 **加粗** 文本。\n\n[链接](https://example.com)"
+    )
+    assert markdown.type == "html"
+    assert markdown.data["body"] == "标题\n\n这是 加粗 文本。\n\n链接"
+    assert markdown.data["formatted_body"] == (
+        '<h1>标题</h1>\n<p>这是 <strong>加粗</strong> 文本。</p>\n'
+        '<p><a href="https://example.com">链接</a></p>\n'
+    )
+    markdown_payload = parse_message(markdown)
+    assert markdown_payload["body"] == markdown.data["body"]
+    assert markdown_payload["format"] == "org.matrix.custom.html"
+    assert markdown_payload["formatted_body"] == markdown.data["formatted_body"]
+
+    unsafe = MessageSegment.markdown("<script>alert(1)</script>")
+    assert unsafe.data["formatted_body"] == (
+        "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>\n"
+    )
+    assert unsafe.data["body"] == "<script>alert(1)</script>"
+
+    plain = parse_message(MessageSegment.text("**not markdown**"))
+    assert plain == {"msgtype": "m.text", "body": "**not markdown**"}
+
     edited = build_edit_content(MessageSegment.text("changed"), "$old:example.org")
     assert edited == {
         "msgtype": "m.text",
