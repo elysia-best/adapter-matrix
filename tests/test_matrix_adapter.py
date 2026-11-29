@@ -133,6 +133,57 @@ def test_to_me_detects_full_user_id_in_body(dummy_bot: DummyBot) -> None:
     assert dummy_bot.adapter._is_to_me(dummy_bot, raw, room_id="!room:example.org")
 
 
+def test_to_me_strips_formatted_leading_mention_without_colon(
+    dummy_bot: DummyBot,
+) -> None:
+    raw = RawMatrixEvent(
+        type="m.room.message",
+        content={
+            "msgtype": "m.text",
+            "body": "@[test-bot] /\u8bed\u97f3\u5217\u8868",
+            "format": "org.matrix.custom.html",
+            "formatted_body": (
+                '<a href="https://matrix.to/#/@bot:example.org">'
+                "@[test-bot]</a> /\u8bed\u97f3\u5217\u8868"
+            ),
+            "m.mentions": {"user_ids": ["@bot:example.org"]},
+        },
+    )
+
+    assert not dummy_bot.adapter.matrix_config.matrix_command_to_me
+    assert dummy_bot.adapter._is_to_me(dummy_bot, raw, room_id="!room:example.org")
+    stripped = dummy_bot.adapter._strip_leading_mention(dummy_bot, raw)
+    assert stripped.content["body"] == "/\u8bed\u97f3\u5217\u8868"
+
+
+@pytest.mark.parametrize(
+    ("mention_text", "after_mention"),
+    [
+        ("@[test-bot]", ": /\u8bed\u97f3\u5217\u8868"),
+        ("@[test-bot]:", " /\u8bed\u97f3\u5217\u8868"),
+    ],
+)
+def test_to_me_strips_colon_after_formatted_mention(
+    dummy_bot: DummyBot, mention_text: str, after_mention: str
+) -> None:
+    raw = RawMatrixEvent(
+        type="m.room.message",
+        content={
+            "msgtype": "m.text",
+            "body": "@[test-bot]: /\u8bed\u97f3\u5217\u8868",
+            "format": "org.matrix.custom.html",
+            "formatted_body": (
+                '<a href="https://matrix.to/#/@bot:example.org">'
+                f"{mention_text}</a>{after_mention}"
+            ),
+            "m.mentions": {"user_ids": ["@bot:example.org"]},
+        },
+    )
+
+    stripped = dummy_bot.adapter._strip_leading_mention(dummy_bot, raw)
+    assert stripped.content["body"] == "/\u8bed\u97f3\u5217\u8868"
+
+
 def test_to_me_detects_room_mention(dummy_bot: DummyBot) -> None:
     raw = RawMatrixEvent(
         type="m.room.message",

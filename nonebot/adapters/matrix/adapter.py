@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
 from functools import lru_cache
+from html.parser import HTMLParser
 from http import HTTPStatus
 import inspect
 import json
@@ -12,7 +13,7 @@ import sys
 from time import time
 from typing import Any
 from typing_extensions import override
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 import webbrowser
 
 from nonebot import get_driver
@@ -66,6 +67,56 @@ from .utils import configure_log_level, log
 CLIENT_API_PREFIX = "/_matrix/client/v3"
 MEDIA_API_PREFIX = "/_matrix/media/v3"
 UNKNOWN_USER_ID = "@unknown:invalid"
+
+
+class _LeadingMentionParser(HTMLParser):
+    def __init__(self, user_id: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.user_id = user_id
+        self.prefix_text: list[str] = []
+        self.mention_text: list[str] = []
+        self.found_link = False
+        self.is_bot_link = False
+        self.in_link = False
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "a" or self.found_link:
+            return
+        self.found_link = True
+        href = dict(attrs).get("href")
+        if not isinstance(href, str) or (
+            self.prefix_text and "".join(self.prefix_text).strip()
+        ):
+            return
+        try:
+            link = urlparse(href)
+        except ValueError:
+            return
+        if link.scheme != "https" or link.hostname != "matrix.to":
+            return
+        target = unquote(link.fragment.split("?", 1)[0].lstrip("/"))
+        if target == self.user_id:
+            self.is_bot_link = True
+            self.in_link = True
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self.in_link:
+            self.in_link = False
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self.in_link:
+            self.mention_text.append(data)
+        elif not self.found_link:
+            self.prefix_text.append(data)
+
+    def leading_mention(self) -> str | None:
+        if self.is_bot_link and not "".join(self.prefix_text).strip():
+            text = "".join(self.mention_text)
+            return text or None
+        return None
 
 
 @lru_cache(maxsize=256)
@@ -1079,6 +1130,22 @@ class Adapter(BaseAdapter, HandleMixin):
             return raw
         body = body.lstrip()
         command_start = get_driver().config.command_start
+        formatted_body = raw.content.get("formatted_body")
+        if raw.content.get("format") == "org.matrix.custom.html" and isinstance(
+            formatted_body, str
+        ):
+            parser = _LeadingMentionParser(bot.self_id)
+            parser.feed(formatted_body)
+            mention_text = parser.leading_mention()
+            if mention_text and body.startswith(mention_text):
+                command_body = body[len(mention_text) :].lstrip()
+                if command_body.startswith(":"):
+                    command_body = command_body[1:].lstrip()
+                if any(command_body.startswith(start) for start in command_start):
+                    content = dict(raw.content)
+                    content["body"] = command_body
+                    return raw.model_copy(update={"content": content})
+
         command_index = [body.find(start) for start in command_start]
         command_index = [index for index in command_index if index > 0]
         if not command_index:
