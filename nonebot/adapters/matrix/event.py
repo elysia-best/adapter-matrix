@@ -28,12 +28,14 @@ class _MatrixReplyLinkParser(HTMLParser):
         self._reply_depth = 0
         self.links: list[str] = []
 
+    @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "mx-reply":
             self._reply_depth += 1
         elif self._reply_depth and tag == "a" and (href := dict(attrs).get("href")):
             self.links.append(href)
 
+    @override
     def handle_endtag(self, tag: str) -> None:
         if tag == "mx-reply" and self._reply_depth:
             self._reply_depth -= 1

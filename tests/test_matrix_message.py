@@ -318,6 +318,28 @@ def test_media_message_parsing_keeps_distinct_filename() -> None:
     assert message[0].data["filename"] == "photo.png"
 
 
+def test_media_message_preserves_text_caption() -> None:
+    content = parse_message(
+        Message([MessageSegment.text("caption"), MessageSegment.image("mxc://example.org/image", filename="photo.png")])
+    )
+
+    assert content["body"] == "caption"
+    assert content["filename"] == "photo.png"
+    assert content["url"] == "mxc://example.org/image"
+
+
+def test_media_message_rejects_multiple_media_segments() -> None:
+    with pytest.raises(ValueError, match="only one media segment"):
+        parse_message(
+            Message(
+                [
+                    MessageSegment.image("mxc://example.org/image"),
+                    MessageSegment.file("mxc://example.org/file"),
+                ]
+            )
+        )
+
+
 @pytest.mark.asyncio
 async def test_video_and_webp_media_include_mimetypes(dummy_bot: DummyBot) -> None:
     dummy_bot.adapter.content = b'{"content_uri":"mxc://example.org/media"}'

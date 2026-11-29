@@ -516,7 +516,7 @@ def _build_message_payload(  # noqa: C901, PLR0912, PLR0915
     formatted_parts: list[str] = []
     mentions: set[str] = set()
     reply_to: str | None = None
-    media_segment: MessageSegment | None = None
+    media_segments: list[MessageSegment] = []
     message_type: str | None = None
     has_html = False
     has_mention = False
@@ -550,11 +550,16 @@ def _build_message_payload(  # noqa: C901, PLR0912, PLR0915
         elif segment.type == "reply":
             reply_to = str(segment.data["event_id"])
         elif segment.type in MEDIA_SEGMENT_TYPES | {VOICE_SEGMENT_TYPE}:
-            media_segment = segment
+            media_segments.append(segment)
         elif segment.type == "raw":
             return dict(segment.data["content"]), None
 
-    if media_segment is not None:
+    if len(media_segments) > 1:
+        msg = "Matrix messages can contain only one media segment"
+        raise ValueError(msg)
+
+    if media_segments:
+        media_segment = media_segments[0]
         msgtype = (
             "m.audio"
             if media_segment.type == VOICE_SEGMENT_TYPE
@@ -566,6 +571,11 @@ def _build_message_payload(  # noqa: C901, PLR0912, PLR0915
             or media_segment.data.get("filename")
             or media_segment.type,
         }
+        if body_parts:
+            content["body"] = "".join(body_parts)
+            if has_html or has_mention:
+                content["format"] = MATRIX_HTML_FORMAT
+                content["formatted_body"] = "".join(formatted_parts)
         filename = media_segment.data.get("filename")
         if (
             media_segment.type != VOICE_SEGMENT_TYPE

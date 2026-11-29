@@ -157,7 +157,11 @@ class CryptoEngine:
     def _event_done(self, task: asyncio.Task[Any]) -> None:
         self._tasks.discard(task)
         if not task.cancelled() and (exception := task.exception()) is not None:
-            log("ERROR", f"E2EE plugin event handler failed: {exception}", exception)
+            message = f"E2EE plugin event handler failed: {exception}"
+            if isinstance(exception, Exception):
+                log("ERROR", message, exception)
+            else:
+                log("ERROR", message)
 
     async def request(
         self,
