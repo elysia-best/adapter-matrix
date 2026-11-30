@@ -21,6 +21,10 @@ pip install nonebot-adapter-matrix
 pip install git+https://github.com/elysia-best/adapter-matrix.git@master
 ```
 
+## 联系方式
+
+可加入[我的 Matrix 群](https://matrix.to/#/#DarkCat:matrix.debian.social)来反馈问题或者交流学习。
+
 ## 配置
 
 Matrix adapter 使用 Client-Server API 与 homeserver 通信，需要可发起 HTTP 请求的 NoneBot ForwardDriver。
