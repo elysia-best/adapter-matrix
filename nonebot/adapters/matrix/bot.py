@@ -46,6 +46,17 @@ def make_txn_id() -> str:
     return uuid4().hex
 
 
+def _thread_root_from_event(event: RawMatrixEvent) -> str | None:
+    relation = event.content.get("m.relates_to")
+    if (
+        isinstance(relation, dict)
+        and relation.get("rel_type") == "m.thread"
+        and isinstance(relation.get("event_id"), str)
+    ):
+        return relation["event_id"]
+    return None
+
+
 class Bot(BaseBot, ApiClient):
     _adapter: Adapter
 
@@ -108,12 +119,30 @@ class Bot(BaseBot, ApiClient):
         if not isinstance(event, MessageEvent) or event.room_id is None:
             msg = "Matrix messages can only be sent to events with a room_id"
             raise ValueError(msg)
+        reply_event_id = get_reply_event_id(message)
+        thread_root_event_id = event.thread_root_event_id
+        thread_reply_event_id = event.event_id
+        if (
+            thread_root_event_id is not None
+            and thread_reply_event_id is not None
+            and reply_event_id in {None, str(thread_reply_event_id)}
+        ):
+            return await self.send_to(
+                event.room_id,
+                message,
+                thread_root_event_id=str(thread_root_event_id),
+                thread_reply_event_id=str(thread_reply_event_id),
+                **kwargs,
+            )
         return await self.send_to(event.room_id, message, **kwargs)
 
     async def send_to(
         self,
         room_id: RoomIdentifier,
         message: str | BaseMessage | BaseMessageSegment,
+        *,
+        thread_root_event_id: str | None = None,
+        thread_reply_event_id: str | None = None,
         **kwargs: Any,  # noqa: ANN401
     ) -> EventIdResponse:
         txn_id = kwargs.pop("txn_id", None) or make_txn_id()
@@ -125,9 +154,17 @@ class Bot(BaseBot, ApiClient):
             msg = "Unsupported room encryption algorithm"
             raise CryptoError(msg)
         reply_event_id = get_reply_event_id(message)
+        is_thread_reply = (
+            thread_root_event_id is not None and thread_reply_event_id is not None
+        )
+        target_event_id = reply_event_id or (
+            thread_reply_event_id if is_thread_reply else None
+        )
         target = None
-        if reply_event_id is not None:
-            target = await self.get_room_event(room_id=room_id, event_id=reply_event_id)
+        if target_event_id is not None:
+            target = await self.get_room_event(
+                room_id=room_id, event_id=target_event_id
+            )
             if target.type == "m.room.encrypted":
                 if self.crypto is None:
                     msg = "Cannot build reply fallback for an encrypted event"
@@ -138,8 +175,18 @@ class Bot(BaseBot, ApiClient):
                 if target is None:
                     msg = "Cannot decrypt the reply target event"
                     raise CryptoError(msg)
+        if not is_thread_reply and target is not None:
+            thread_root_event_id = _thread_root_from_event(target)
+            is_thread_reply = thread_root_event_id is not None
         uploader = _RoomMediaUploader(self, encrypted=bool(settings))
         content = await build_message_content(message, bot=uploader)
+        if is_thread_reply and thread_root_event_id is not None:
+            content["m.relates_to"] = {
+                "rel_type": "m.thread",
+                "event_id": thread_root_event_id,
+                "m.in_reply_to": {"event_id": target_event_id or thread_reply_event_id},
+                "is_falling_back": False,
+            }
         if target is not None:
             add_reply_fallback(
                 content, target.model_dump(mode="json"), room_id=str(room_id)

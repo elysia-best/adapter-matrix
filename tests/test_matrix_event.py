@@ -55,6 +55,27 @@ def test_room_message_event_exposes_reply_target() -> None:
     assert event.get_message().extract_plain_text() == "reply"
 
 
+def test_room_message_event_exposes_thread_root() -> None:
+    event = event_from_raw(
+        RawMatrixEvent(
+            type="m.room.message",
+            event_id="$thread-reply:example.org",
+            content={
+                "msgtype": "m.text",
+                "body": "thread reply",
+                "m.relates_to": {
+                    "event_id": "$thread-root:example.org",
+                    "is_falling_back": True,
+                    "rel_type": "m.thread",
+                },
+            },
+        )
+    )
+
+    assert isinstance(event, RoomMessageEvent)
+    assert event.thread_root_event_id == "$thread-root:example.org"
+
+
 def test_room_message_event_recovers_reply_from_mx_reply_fallback() -> None:
     event = event_from_raw(
         RawMatrixEvent(

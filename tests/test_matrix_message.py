@@ -1,6 +1,7 @@
 import json
 
-from nonebot.adapters.matrix.api.model import SyncResponse
+from nonebot.adapters.matrix.api.model import RawMatrixEvent, SyncResponse
+from nonebot.adapters.matrix.event import event_from_raw
 from nonebot.adapters.matrix.message import (
     Message,
     MessageSegment,
@@ -115,6 +116,168 @@ async def test_send_reply_fetches_target_and_adds_fallback(
         send_request.json["m.relates_to"]["m.in_reply_to"]["event_id"]
         == "$target:example.org"
     )
+
+
+@pytest.mark.asyncio
+async def test_send_event_reply_defaults_to_same_thread(
+    dummy_bot: DummyBot,
+) -> None:
+    room_id = "!room:example.org"
+    dummy_bot._encryption_states[room_id] = None
+    dummy_bot.adapter.responses = [
+        (
+            200,
+            b'{"type":"m.room.message","event_id":"$thread-reply:example.org",'
+            b'"sender":"@alice:example.org","content":{"msgtype":"m.text",'
+            b'"body":"question"}}',
+        ),
+        (200, b'{"event_id":"$sent:example.org"}'),
+    ]
+    event = event_from_raw(
+        RawMatrixEvent(
+            type="m.room.message",
+            event_id="$thread-reply:example.org",
+            content={
+                "msgtype": "m.text",
+                "body": "question",
+                "m.relates_to": {
+                    "event_id": "$thread-root:example.org",
+                    "is_falling_back": True,
+                    "rel_type": "m.thread",
+                },
+            },
+        ),
+        room_id=room_id,
+    )
+
+    await dummy_bot.send(
+        event,
+        Message(
+            [
+                MessageSegment.reply("$thread-reply:example.org"),
+                MessageSegment.text("answer"),
+            ]
+        ),
+        txn_id="txn-thread-reply",
+    )
+
+    target_request, send_request = dummy_bot.adapter.request_calls[-2:]
+    assert target_request.method == "GET"
+    assert send_request.json["m.relates_to"] == {
+        "rel_type": "m.thread",
+        "event_id": "$thread-root:example.org",
+        "m.in_reply_to": {"event_id": "$thread-reply:example.org"},
+        "is_falling_back": False,
+    }
+    assert send_request.json["body"] == "> <@alice:example.org> question\n\nanswer"
+
+
+@pytest.mark.asyncio
+async def test_send_event_explicit_reply_overrides_thread_default(
+    dummy_bot: DummyBot,
+) -> None:
+    room_id = "!room:example.org"
+    dummy_bot._encryption_states[room_id] = None
+    dummy_bot.adapter.responses = [
+        (
+            200,
+            b'{"type":"m.room.message","event_id":"$explicit:example.org",'
+            b'"sender":"@alice:example.org","content":{"msgtype":"m.text",'
+            b'"body":"explicit target"}}',
+        ),
+        (200, b'{"event_id":"$sent:example.org"}'),
+    ]
+    event = event_from_raw(
+        RawMatrixEvent(
+            type="m.room.message",
+            event_id="$thread-reply:example.org",
+            content={
+                "msgtype": "m.text",
+                "body": "question",
+                "m.relates_to": {
+                    "event_id": "$thread-root:example.org",
+                    "is_falling_back": True,
+                    "rel_type": "m.thread",
+                },
+            },
+        ),
+        room_id=room_id,
+    )
+
+    await dummy_bot.send(
+        event,
+        Message(
+            [
+                MessageSegment.reply("$explicit:example.org"),
+                MessageSegment.text("answer"),
+            ]
+        ),
+        txn_id="txn-explicit-reply",
+    )
+
+    send_request = dummy_bot.adapter.request_calls[-1]
+    assert send_request.json["m.relates_to"] == {
+        "m.in_reply_to": {"event_id": "$explicit:example.org"}
+    }
+
+
+@pytest.mark.asyncio
+async def test_send_event_without_thread_keeps_unrelated_message(
+    dummy_bot: DummyBot,
+) -> None:
+    room_id = "!room:example.org"
+    dummy_bot._encryption_states[room_id] = None
+    dummy_bot.adapter.responses = [(200, b'{"event_id":"$sent:example.org"}')]
+    event = event_from_raw(
+        RawMatrixEvent(
+            type="m.room.message",
+            event_id="$ordinary:example.org",
+            content={"msgtype": "m.text", "body": "hello"},
+        ),
+        room_id=room_id,
+    )
+
+    await dummy_bot.send(event, "answer", txn_id="txn-ordinary")
+
+    send_request = dummy_bot.adapter.request_calls[-1]
+    assert "m.relates_to" not in send_request.json
+
+
+@pytest.mark.asyncio
+async def test_send_to_reply_in_thread_uses_thread_relation(
+    dummy_bot: DummyBot,
+) -> None:
+    room_id = "!room:example.org"
+    dummy_bot._encryption_states[room_id] = None
+    dummy_bot.adapter.responses = [
+        (
+            200,
+            b'{"type":"m.room.message","event_id":"$thread-reply:example.org",'
+            b'"sender":"@alice:example.org","content":{"msgtype":"m.text",'
+            b'"body":"question","m.relates_to":{"event_id":"$thread-root:example.org",'
+            b'"is_falling_back":true,"rel_type":"m.thread"}}}',
+        ),
+        (200, b'{"event_id":"$sent:example.org"}'),
+    ]
+
+    await dummy_bot.send_to(
+        room_id,
+        Message(
+            [
+                MessageSegment.reply("$thread-reply:example.org"),
+                MessageSegment.text("answer"),
+            ]
+        ),
+        txn_id="txn-send-to-thread-reply",
+    )
+
+    send_request = dummy_bot.adapter.request_calls[-1]
+    assert send_request.json["m.relates_to"] == {
+        "event_id": "$thread-root:example.org",
+        "m.in_reply_to": {"event_id": "$thread-reply:example.org"},
+        "is_falling_back": False,
+        "rel_type": "m.thread",
+    }
 
 
 @pytest.mark.asyncio
@@ -320,7 +483,12 @@ def test_media_message_parsing_keeps_distinct_filename() -> None:
 
 def test_media_message_preserves_text_caption() -> None:
     content = parse_message(
-        Message([MessageSegment.text("caption"), MessageSegment.image("mxc://example.org/image", filename="photo.png")])
+        Message(
+            [
+                MessageSegment.text("caption"),
+                MessageSegment.image("mxc://example.org/image", filename="photo.png"),
+            ]
+        )
     )
 
     assert content["body"] == "caption"
@@ -526,7 +694,7 @@ def test_parse_text_notice_html_and_reply_content() -> None:
     assert markdown.type == "html"
     assert markdown.data["body"] == "标题\n\n这是 加粗 文本。\n\n链接"
     assert markdown.data["formatted_body"] == (
-        '<h1>标题</h1>\n<p>这是 <strong>加粗</strong> 文本。</p>\n'
+        "<h1>标题</h1>\n<p>这是 <strong>加粗</strong> 文本。</p>\n"
         '<p><a href="https://example.com">链接</a></p>\n'
     )
     markdown_payload = parse_message(markdown)

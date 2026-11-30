@@ -122,6 +122,7 @@ class NoticeEvent(Event):
 
 class MessageEvent(Event):
     reply: EventId | None = None
+    thread_root_event_id: EventId | None = None
     _message: Message | None = PrivateAttr(default=None)
 
     @override
@@ -260,6 +261,12 @@ def event_from_raw(
         data["room_id"] = str(room_id)
     if raw.type == "m.room.message":
         relates_to = raw.content.get("m.relates_to")
+        if (
+            isinstance(relates_to, dict)
+            and relates_to.get("rel_type") == "m.thread"
+            and isinstance(relates_to.get("event_id"), str)
+        ):
+            data["thread_root_event_id"] = relates_to["event_id"]
         in_reply_to = (
             relates_to.get("m.in_reply_to") if isinstance(relates_to, dict) else None
         )
